@@ -19,11 +19,11 @@ class Walls(Bot):
 
     def run(self) -> None:
         # Set colors
-        self.body_color = Color.BLACK
+        self.body_color = Color.from_rgb(0xFF, 0x00, 0x76)   # hot pink
         self.turret_color = Color.BLACK
-        self.radar_color = Color.ORANGE
-        self.bullet_color = Color.CYAN
-        self.scan_color = Color.CYAN
+        self.radar_color = Color.from_rgb(0xFF, 0x00, 0x76)  # hot pink
+        self.bullet_color = Color.from_rgb(0xFF, 0x00, 0x76) # hot pink
+        self.scan_color = Color.from_rgb(0xFF, 0x00, 0x76)   # hot pink
 
         # Initialize move_amount to the maximum possible for the arena
         self._move_amount = max(self.arena_width, self.arena_height)

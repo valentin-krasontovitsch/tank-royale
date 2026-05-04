@@ -15,11 +15,12 @@ class TrackFire(Bot):
         """Called when a new round is started -> initialize and start scanning."""
         # Set colors to pink (matches Java sample)
         pink = Color.from_rgb(0xFF, 0x69, 0xB4)
-        self.body_color = pink
+        purple = Color.from_rgb(0x9D, 0x00, 0xFF)
+        self.body_color = purple
         self.turret_color = pink
-        self.radar_color = pink
-        self.scan_color = pink
-        self.bullet_color = pink
+        self.radar_color = purple
+        self.scan_color = purple
+        self.bullet_color = purple
 
         # Loop while running: keep turning the gun to scan (radar is mounted on gun)
         while self.running:

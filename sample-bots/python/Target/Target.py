@@ -19,9 +19,11 @@ class Target(Bot):
 
     def run(self) -> None:
         # Set colors
-        self.body_color = Color.WHITE
+        self.body_color = Color.from_rgb(0x27, 0x00, 0xFF)
         self.turret_color = Color.WHITE
-        self.radar_color = Color.WHITE
+        self.radar_color = Color.from_rgb(0x27, 0x00, 0xFF)
+        self.scan_color = Color.from_rgb(0x27, 0x00, 0xFF)
+        self.bullet_color = Color.from_rgb(0x27, 0x00, 0xFF)
 
         # Initially, we'll move when energy passes 80
         self._trigger = 80

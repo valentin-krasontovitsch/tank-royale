@@ -20,9 +20,11 @@ class RamFire(Bot):
 
     def run(self) -> None:
         # Set colors
-        self.body_color = Color.from_rgb(0x99, 0x99, 0x99)   # lighter gray
+        self.body_color = Color.from_rgb(0x00, 0xC4, 0xFF)   # sky blue
         self.turret_color = Color.from_rgb(0x88, 0x88, 0x88) # gray
-        self.radar_color = Color.from_rgb(0x66, 0x66, 0x66)  # dark gray
+        self.radar_color = Color.from_rgb(0x00, 0xC4, 0xFF)  # sky blue
+        self.scan_color = Color.from_rgb(0x00, 0xC4, 0xFF)   # sky blue
+        self.bullet_color = Color.from_rgb(0x00, 0xC4, 0xFF) # sky blue
 
         while self.running:
             self.turn_right(5 * self._turn_dir)

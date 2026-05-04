@@ -1,4 +1,5 @@
 from robocode_tank_royale.bot_api.bot import Bot
+from robocode_tank_royale.bot_api.color import Color
 from robocode_tank_royale.bot_api.events import ScannedBotEvent, HitByBulletEvent
 
 
@@ -13,6 +14,10 @@ from robocode_tank_royale.bot_api.events import ScannedBotEvent, HitByBulletEven
 class MyFirstBot(Bot):
     def run(self) -> None:
         """Called when a new round is started -> initialize and do some movement."""
+        self.body_color = Color.from_rgb(0x9D, 0xFF, 0x00)   # chartreuse
+        self.scan_color = Color.from_rgb(0x9D, 0xFF, 0x00)   # chartreuse
+        self.radar_color = Color.from_rgb(0x9D, 0xFF, 0x00)  # chartreuse
+        self.bullet_color = Color.from_rgb(0x9D, 0xFF, 0x00) # chartreuse
         # Repeat while the bot is running
         while self.running:
             self.forward(100)

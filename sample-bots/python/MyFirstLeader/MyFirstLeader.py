@@ -45,13 +45,13 @@ class MyFirstLeader(Bot):
         # Prepare robot colors to send to teammates
         colors = RobotColors()
 
-        colors.body_color = Color.RED
+        colors.body_color = Color.from_rgb(0x00, 0xFF, 0x4E)  # green
         colors.tracks_color = Color.CYAN
         colors.turret_color = Color.RED
         colors.gun_color = Color.YELLOW
-        colors.radar_color = Color.RED
-        colors.scan_color = Color.YELLOW
-        colors.bullet_color = Color.YELLOW
+        colors.radar_color = Color.from_rgb(0x00, 0xFF, 0x4E)  # green
+        colors.scan_color = Color.from_rgb(0x00, 0xFF, 0x4E)   # green
+        colors.bullet_color = Color.from_rgb(0x00, 0xFF, 0x4E)  # green
 
         # Set the color of this robot containing the robot colors
         self.body_color = colors.body_color

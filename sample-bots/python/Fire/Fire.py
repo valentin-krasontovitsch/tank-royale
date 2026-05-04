@@ -23,11 +23,11 @@ class Fire(Bot):
 
     def run(self) -> None:
         # Set colors
-        self.body_color = Color.from_rgb(0xFF, 0xAA, 0x00)   # orange
+        self.body_color = Color.from_rgb(0xFF, 0xEC, 0x00)   # golden yellow
         self.turret_color = Color.from_rgb(0xFF, 0x77, 0x00) # dark orange
-        self.radar_color = Color.from_rgb(0xFF, 0x00, 0x00)  # red
-        self.scan_color = Color.from_rgb(0xFF, 0x00, 0x00)   # red
-        self.bullet_color = Color.from_rgb(0x00, 0x88, 0xFF) # light blue
+        self.radar_color = Color.from_rgb(0xFF, 0xEC, 0x00)  # golden yellow
+        self.scan_color = Color.from_rgb(0xFF, 0xEC, 0x00)   # golden yellow
+        self.bullet_color = Color.from_rgb(0xFF, 0xEC, 0x00) # golden yellow
 
         # Spin the gun around slowly... forever
         while self.running:

@@ -1,4 +1,5 @@
 from robocode_tank_royale.bot_api.bot import Bot
+from robocode_tank_royale.bot_api.color import Color
 from robocode_tank_royale.bot_api.events import ScannedBotEvent, HitByBulletEvent, HitWallEvent
 
 
@@ -18,6 +19,11 @@ class VelociBot(Bot):
         """Called when a new round is started -> initialize and control movement each turn."""
 
         self._turn_counter = 0
+
+        self.body_color = Color.from_rgb(0xFF, 0x00, 0xEB)   # magenta
+        self.scan_color = Color.from_rgb(0xFF, 0x00, 0xEB)   # magenta
+        self.radar_color = Color.from_rgb(0xFF, 0x00, 0xEB)  # magenta
+        self.bullet_color = Color.from_rgb(0xFF, 0x00, 0xEB) # magenta
 
         # Set the gun (turret) turn rate to rotate slowly all the time.
         # The radar is mounted on the gun, so it follows automatically.

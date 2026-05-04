@@ -24,11 +24,11 @@ class Crazy(Bot):
     def run(self) -> None:
         """Called when a new round is started -> initialize and do some movement."""
         # Set colors (matching the Java sample)
-        self.body_color = Color.from_rgb(0x00, 0xC8, 0x00)   # lime
+        self.body_color = Color.from_rgb(0xFF, 0x76, 0x00)   # orange
         self.turret_color = Color.from_rgb(0x00, 0x96, 0x32) # green
-        self.radar_color = Color.from_rgb(0x00, 0x64, 0x64)  # dark cyan
-        self.bullet_color = Color.from_rgb(0xFF, 0xFF, 0x64) # yellow
-        self.scan_color = Color.from_rgb(0xFF, 0xC8, 0xC8)   # light red
+        self.radar_color = Color.from_rgb(0xFF, 0x76, 0x00)  # orange
+        self.bullet_color = Color.from_rgb(0xFF, 0x76, 0x00) # orange
+        self.scan_color = Color.from_rgb(0xFF, 0x76, 0x00)   # orange
 
         # Loop while the bot is running
         while self.running:

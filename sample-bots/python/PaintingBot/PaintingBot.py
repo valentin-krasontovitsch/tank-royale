@@ -17,6 +17,10 @@ class PaintingBot(Bot):
 
     # The main method starts our bot
     def run(self) -> None:
+        self.body_color = Color.from_rgb(0x00, 0xFF, 0xC4)   # mint
+        self.scan_color = Color.from_rgb(0x00, 0xFF, 0xC4)   # mint
+        self.radar_color = Color.from_rgb(0x00, 0xFF, 0xC4)  # mint
+        self.bullet_color = Color.from_rgb(0x00, 0xFF, 0xC4) # mint
         self.scanned_time = 0  # reset so no ghost circle is drawn from a previous round
         # Continuous forward and backward movement repeating forever
         while self.running:

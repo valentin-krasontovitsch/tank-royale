@@ -31,9 +31,9 @@ class Corners(Bot):
         # Set colors
         self.body_color = Color.from_rgb(0xFF, 0x00, 0x00)   # red
         self.turret_color = Color.from_rgb(0x00, 0x00, 0x00) # black
-        self.radar_color = Color.from_rgb(0xFF, 0xFF, 0x00)  # yellow
-        self.bullet_color = Color.from_rgb(0x00, 0xFF, 0x00) # green
-        self.scan_color = Color.from_rgb(0x00, 0xFF, 0x00)   # green
+        self.radar_color = Color.from_rgb(0xFF, 0x00, 0x00)  # red
+        self.scan_color = Color.from_rgb(0xFF, 0x00, 0x00)   # red
+        self.bullet_color = Color.from_rgb(0xFF, 0x00, 0x00) # red
 
         # Save number of other bots
         self._enemies = self.enemy_count

@@ -14,10 +14,11 @@ from robocode_tank_royale.bot_api.events import ScannedBotEvent, HitBotEvent
 class SpinBot(Bot):
     def run(self) -> None:
         # Set colors
-        self.body_color = Color.BLUE
+        self.body_color = Color.from_rgb(0x00, 0x4E, 0xFF)
         self.turret_color = Color.BLUE
-        self.radar_color = Color.BLACK
-        self.scan_color = Color.YELLOW
+        self.radar_color = Color.from_rgb(0x00, 0x4E, 0xFF)
+        self.scan_color = Color.from_rgb(0x00, 0x4E, 0xFF)
+        self.bullet_color = Color.from_rgb(0x00, 0x4E, 0xFF)
 
         # Repeat while the bot is running
         while self.running:
