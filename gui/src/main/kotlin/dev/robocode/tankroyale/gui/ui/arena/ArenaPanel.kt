@@ -484,6 +484,7 @@ object ArenaPanel : JPanel() {
         val oldState = Graphics2DState(g)
 
         g.color = Color.WHITE
+        g.font = scaledBotLabelFont()
         val text = "%.1f".format(bot.energy)
         val width = g.fontMetrics.stringWidth(text)
 
@@ -498,6 +499,7 @@ object ArenaPanel : JPanel() {
 
         try {
             Client.getParticipant(bot.id).apply {
+                g.font = scaledBotLabelFont()
                 g.scale(1.0, -1.0)
                 g.color = Color.WHITE
 
@@ -517,6 +519,7 @@ object ArenaPanel : JPanel() {
         } catch (_: IllegalStateException) {
             // Participant not found - fall back to bot state name/version if available
             if (bot.name != null && bot.version != null) {
+                g.font = scaledBotLabelFont()
                 g.scale(1.0, -1.0)
                 g.color = Color.WHITE
                 "${bot.name} ${bot.version} (${bot.id})".apply {
@@ -527,6 +530,10 @@ object ArenaPanel : JPanel() {
 
         oldState.restore(g)
     }
+
+    /** Returns a font sized so it renders at ~14 screen pixels regardless of arena scale. */
+    private fun scaledBotLabelFont(): Font =
+        Font(Font.SANS_SERIF, Font.PLAIN, (14.0 / scale).toInt().coerceAtLeast(6))
 
     private fun drawText(g: Graphics2D, text: String, x: Double, y: Double) {
         val width = g.fontMetrics.stringWidth(text)
