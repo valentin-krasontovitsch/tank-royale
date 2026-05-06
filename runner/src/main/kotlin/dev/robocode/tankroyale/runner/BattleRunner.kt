@@ -54,7 +54,7 @@ class BattleRunner private constructor(val config: Config) : AutoCloseable {
 
     private val logger = Logger.getLogger(BattleRunner::class.java.name)
 
-    internal val serverManager = ServerManager(config.serverMode, config.captureServerOutput)
+    internal val serverManager = ServerManager(config.serverMode, config.captureServerOutput, config.serverTps)
     internal var connection: ServerConnection? = null
     internal var booterManager: BooterManager? = null
     internal var intentProxy: IntentDiagnosticsProxy? = null
@@ -192,6 +192,107 @@ class BattleRunner private constructor(val config: Config) : AutoCloseable {
                 booterManager = null
                 battleInProgress.set(false)
             }
+            if (e is BattleException) throw e
+            throw BattleException("Failed to start battle: ${e.message}", e)
+        }
+    }
+
+    // -------------------------------------------------------------------------------------
+    // 8.3 — Self-connect mode (bots connect independently; battle triggered on demand)
+    // -------------------------------------------------------------------------------------
+
+    /**
+     * Starts the embedded server and establishes the controller WebSocket connection without
+     * starting a battle. Call this once before polling [connectedBots] or calling
+     * [startBattleWithConnectedBotsAsync].
+     *
+     * Idempotent: safe to call multiple times.
+     */
+    fun start() {
+        serverManager.ensureStarted()
+        ensureConnected()
+    }
+
+    /**
+     * Returns a snapshot of the bots currently connected to the server.
+     * Returns an empty list if [start] has not yet been called.
+     */
+    fun connectedBots(): List<ConnectedBot> =
+        connection?.latestBotList?.get()?.map { info ->
+            ConnectedBot(info.name, info.version, info.host, info.port)
+        } ?: emptyList()
+
+    /**
+     * Subscribes to bot-list change events. The [handler] is called on the WebSocket receive
+     * thread whenever a bot connects or disconnects.
+     *
+     * Call [offBotListUpdated] with the same [owner] to unsubscribe.
+     * [start] must be called before this method.
+     */
+    fun onBotListUpdated(owner: Any, handler: (List<ConnectedBot>) -> Unit) {
+        ensureConnected()
+        connection!!.onBotListUpdate.on(owner) { update ->
+            handler(update.bots.map { ConnectedBot(it.name, it.version, it.host, it.port) })
+        }
+    }
+
+    /** Unsubscribes a handler previously registered via [onBotListUpdated]. */
+    fun offBotListUpdated(owner: Any) {
+        connection?.onBotListUpdate?.off(owner)
+    }
+
+    /**
+     * Starts a battle using all bots currently connected to the server (no bot booting).
+     * Blocks until all rounds complete and returns structured results.
+     *
+     * @param setup battle configuration (game type, arena size, number of rounds, etc.)
+     * @throws BattleException if fewer than [BattleSetup.minNumberOfParticipants] bots are
+     *                         connected, or if the battle fails to start or is aborted.
+     */
+    fun runBattleWithConnectedBots(setup: BattleSetup): BattleResults =
+        startBattleWithConnectedBotsAsync(setup).use { it.awaitResults() }
+
+    /**
+     * Like [runBattleWithConnectedBots] but returns immediately with a [BattleHandle] for
+     * asynchronous observation and control. The caller must [BattleHandle.close] the handle
+     * when the battle is done to release the battle slot.
+     */
+    fun startBattleWithConnectedBotsAsync(setup: BattleSetup): BattleHandle {
+        check(battleInProgress.compareAndSet(false, true)) { "A battle is already in progress" }
+        check(!closed.get()) { "BattleRunner has been closed" }
+
+        var handle: BattleHandle? = null
+
+        try {
+            serverManager.ensureStarted()
+            ensureConnected()
+            val conn = connection!!
+
+            val botAddresses = conn.latestBotList.get().map { it.botAddress }.toSet()
+            require(botAddresses.size >= setup.minNumberOfParticipants) {
+                "Need at least ${setup.minNumberOfParticipants} bots connected, " +
+                    "but only ${botAddresses.size} found"
+            }
+            setup.maxNumberOfParticipants?.let { max ->
+                require(botAddresses.size <= max) {
+                    "At most $max bots allowed, but ${botAddresses.size} connected"
+                }
+            }
+
+            handle = BattleHandle(conn) {
+                logger.info("Connected-bots battle finished.")
+                battleInProgress.set(false)
+            }
+
+            conn.startBattle(toClientGameSetup(setup), botAddresses)
+            waitForGameStarted(conn)
+
+            logger.info("Connected-bots battle started successfully")
+            return handle
+
+        } catch (e: Exception) {
+            logger.log(Level.SEVERE, "Failed to start connected-bots battle", e)
+            handle?.close() ?: battleInProgress.set(false)
             if (e is BattleException) throw e
             throw BattleException("Failed to start battle: ${e.message}", e)
         }
@@ -381,6 +482,11 @@ class BattleRunner private constructor(val config: Config) : AutoCloseable {
          * Defaults to 30 000 ms (30 seconds).
          */
         val botConnectTimeoutMs: Long = 30_000L,
+        /**
+         * TPS cap passed to the embedded server at startup; -1 means unlimited.
+         * Ignored when using an external server.
+         */
+        val serverTps: Int = -1,
     )
 
     /** Describes how the server is acquired for this runner instance. */
@@ -388,8 +494,10 @@ class BattleRunner private constructor(val config: Config) : AutoCloseable {
         /**
          * The runner starts and manages its own embedded server.
          * @property port TCP port to bind (0 = let the OS assign a free port)
+         * @property openAccess when true, the server starts without secrets so any client
+         *   (e.g. the GUI) can connect without additional configuration
          */
-        data class Embedded(val port: Int = 0) : ServerMode()
+        data class Embedded(val port: Int = 0, val openAccess: Boolean = false) : ServerMode()
 
         /**
          * The runner connects to a pre-started external server.
@@ -414,6 +522,7 @@ class BattleRunner private constructor(val config: Config) : AutoCloseable {
         private var recordingPath: Path? = null
         private var captureServerOutput: Boolean = true
         private var botConnectTimeoutMs: Long = 30_000L
+        private var serverTps: Int = -1
 
         /**
          * Use an embedded server, binding it to [port] (default 0 = dynamic port assignment).
@@ -424,6 +533,19 @@ class BattleRunner private constructor(val config: Config) : AutoCloseable {
         @JvmOverloads
         fun embeddedServer(port: Int = 0): Builder = apply {
             serverMode = ServerMode.Embedded(port)
+        }
+
+        /**
+         * Use an embedded server that starts on a fixed [port] with no secrets,
+         * so external clients such as the GUI can freely connect to it.
+         *
+         * Prints "Connect GUI to ws://localhost:<port>" on startup.
+         *
+         * @param port TCP port to bind (default 7654, the GUI's default server port)
+         */
+        @JvmOverloads
+        fun openServer(port: Int = 7654): Builder = apply {
+            serverMode = ServerMode.Embedded(port, openAccess = true)
         }
 
         /**
@@ -478,6 +600,17 @@ class BattleRunner private constructor(val config: Config) : AutoCloseable {
             botConnectTimeoutMs = timeout.toMillis()
         }
 
+        /**
+         * Sets the TPS cap for the embedded server process.
+         * -1 (default) means unlimited — useful for headless runs.
+         * Set to a positive value (e.g. 30) when a GUI will be watching so battles
+         * are rendered at a human-viewable speed.
+         * Ignored when using an external server.
+         *
+         * @param tps turns per second; -1 = unlimited
+         */
+        fun serverTps(tps: Int): Builder = apply { serverTps = tps }
+
         internal fun build(): BattleRunner = BattleRunner(
             Config(
                 serverMode = serverMode,
@@ -485,6 +618,7 @@ class BattleRunner private constructor(val config: Config) : AutoCloseable {
                 recordingPath = recordingPath,
                 captureServerOutput = captureServerOutput,
                 botConnectTimeoutMs = botConnectTimeoutMs,
+                serverTps = serverTps,
             )
         )
     }

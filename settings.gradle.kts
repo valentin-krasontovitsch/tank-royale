@@ -18,8 +18,11 @@ include("recorder")
 // GUI
 include("gui")
 
-// Bettle Runner
+// Battle Runner
 include("runner")
+
+// Tournament
+include("tournament")
 
 // Bot API
 include("bot-api:java")

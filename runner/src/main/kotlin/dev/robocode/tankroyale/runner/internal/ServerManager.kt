@@ -32,6 +32,7 @@ import javax.crypto.KeyGenerator
 internal class ServerManager(
     private val serverMode: ServerMode,
     private val captureOutput: Boolean = true,
+    private val serverTps: Int = -1,
 ) : AutoCloseable {
 
     private val logger = Logger.getLogger(ServerManager::class.java.name)
@@ -40,11 +41,13 @@ internal class ServerManager(
     private var serverJarFile: File? = null
     private var stdoutThread: Thread? = null
 
+    private val openAccess: Boolean = serverMode is ServerMode.Embedded && serverMode.openAccess
+
     /** The controller secret used for Observer and Controller handshakes. */
-    val controllerSecret: String = generateSecret()
+    val controllerSecret: String = if (openAccess) "" else generateSecret()
 
     /** The bot secret passed to the server for bot access control. */
-    val botSecret: String = generateSecret()
+    val botSecret: String = if (openAccess) "" else generateSecret()
 
     /** The resolved TCP port the server is listening on. */
     var port: Int = 0
@@ -108,10 +111,12 @@ internal class ServerManager(
             "-jar",
             jarPath,
             "--port=$resolvedPort",
-            "--controller-secrets=$controllerSecret",
-            "--bot-secrets=$botSecret",
-            "--tps=-1", // 4.8: max-speed by default
+            "--tps=$serverTps",
         )
+        if (!openAccess) {
+            command.add("--controller-secrets=$controllerSecret")
+            command.add("--bot-secrets=$botSecret")
+        }
 
         val process = ProcessBuilder(command)
             .redirectErrorStream(true)
@@ -160,17 +165,19 @@ internal class ServerManager(
     // -------------------------------------------------------------------------------------
 
     private fun waitForServerReady(url: String) {
-        val maxAttempts = 10
+        val maxAttempts = 2
         val intervalMs = 500L
+        var lastError: Exception? = null
 
         (1..maxAttempts).forEach { _ ->
-            if (tryHandshake(url)) return
+            lastError = tryHandshake(url)
+            if (lastError == null) return
 
-            // Check if a server process died
             val process = processRef.get()
             if (process != null && !process.isAlive) {
                 throw BattleException(
-                    "Embedded server process exited unexpectedly with code ${process.exitValue()}"
+                    "Embedded server process exited unexpectedly with code ${process.exitValue()}",
+                    lastError
                 )
             }
 
@@ -178,15 +185,16 @@ internal class ServerManager(
         }
 
         throw BattleException(
-            "Server at $url did not become ready after $maxAttempts attempts (${maxAttempts * intervalMs}ms)"
+            "Server at $url did not become ready after $maxAttempts attempts (${maxAttempts * intervalMs}ms): ${lastError?.message}",
+            lastError
         )
     }
 
     /**
      * Attempts a WebSocket connection and waits for the `server-handshake` message.
-     * Returns true if the handshake was successfully received.
+     * Returns null on success, or the caught exception on failure.
      */
-    private fun tryHandshake(url: String): Boolean {
+    private fun tryHandshake(url: String): Exception? {
         val handshakeReceived = CountDownLatch(1)
         val handshakeRef = AtomicReference<ServerHandshake?>()
         var wsClient: WebSocketClient? = null
@@ -206,9 +214,10 @@ internal class ServerManager(
         return try {
             wsClient = WebSocketClient(URI(url))
             wsClient.open()
-            handshakeReceived.await(HANDSHAKE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-        } catch (_: Exception) {
-            false
+            val received = handshakeReceived.await(HANDSHAKE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            if (received) null else Exception("Handshake timeout after ${HANDSHAKE_TIMEOUT_MS}ms")
+        } catch (e: Exception) {
+            e
         } finally {
             WebSocketClientEvents.onMessage.off(this)
             try { wsClient?.close() } catch (_: Exception) {}
@@ -229,10 +238,12 @@ internal class ServerManager(
     // -------------------------------------------------------------------------------------
 
     private fun validateExternalServer(url: String) {
-        if (!tryHandshake(url)) {
+        val error = tryHandshake(url)
+        if (error != null) {
             throw BattleException(
                 "Could not connect to external server at $url — " +
-                        "server-handshake was not received within ${HANDSHAKE_TIMEOUT_MS}ms"
+                        "server-handshake was not received within ${HANDSHAKE_TIMEOUT_MS}ms: ${error.message}",
+                error
             )
         }
     }
