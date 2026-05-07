@@ -3,6 +3,7 @@ import dev.robocode.tankroyale.runner.BattleSetup
 import dev.robocode.tankroyale.runner.BotEntry
 import dev.robocode.tankroyale.runner.ConnectedBot
 import java.io.File
+import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.logging.Level
 import java.util.logging.Logger
@@ -24,6 +25,8 @@ fun main() {
 
         if (config.connectMode) {
             runConnectMode(runner, config)
+        } else if (config.watchMode) {
+            runWatchMode(runner, config)
         } else {
             val bots = discoverBots(config.botsDir!!)
             require(bots.size >= 2) { "Need at least 2 bots, found ${bots.size} in ${config.botsDir}" }
@@ -75,12 +78,16 @@ data class TournamentConfig(
     val outFile: File,
     val autoStart: Boolean,
     val connectMode: Boolean,
+    val watchMode: Boolean,
     val games: Int,      // 0 = unlimited
 ) {
     fun print() {
         println("=== Tank Royale Tournament ===")
         if (connectMode) {
             println("  Mode      : connect (bots self-connect)")
+            println("  Games     : ${if (games <= 0) "unlimited" else games.toString()}")
+        } else if (watchMode) {
+            println("  Mode      : watch (upload bots to ${botsDir?.absolutePath})")
             println("  Games     : ${if (games <= 0) "unlimited" else games.toString()}")
         } else {
             println("  Bots dir  : $botsDir")
@@ -91,13 +98,14 @@ data class TournamentConfig(
         println("  Server    : ws://localhost:$serverPort (open — GUI can connect)")
         println("  TPS       : ${if (tps < 0) "unlimited" else tps.toString()}")
         println("  Turn tmout: ${turnTimeoutMs}ms")
-        if (!connectMode) println("  Output    : $outFile")
+        if (!connectMode && !watchMode) println("  Output    : $outFile")
         println()
     }
 
     companion object {
         fun fromEnv(): TournamentConfig {
             val connectMode = System.getenv("CONNECT_MODE")?.lowercase() == "true"
+            val watchMode   = !connectMode && System.getenv("WATCH_MODE")?.lowercase() == "true"
             return TournamentConfig(
                 botsDir        = if (connectMode) null else resolveBotsDir(),
                 serverPort     = System.getenv("SERVER_PORT")?.toIntOrNull() ?: 7655,
@@ -108,6 +116,7 @@ data class TournamentConfig(
                 outFile        = File(System.getenv("OUT_FILE") ?: "tournament-results.json"),
                 autoStart      = System.getenv("AUTO_START")?.lowercase() == "true",
                 connectMode    = connectMode,
+                watchMode      = watchMode,
                 games          = System.getenv("GAMES")?.toIntOrNull()?.coerceAtLeast(0) ?: 0,
             )
         }
@@ -228,6 +237,224 @@ fun runConnectMode(runner: BattleRunner, config: TournamentConfig) {
     System.out.flush()
     readLine()
 }
+
+// ---------------------------------------------------------------------------
+// Watch mode — bot folder watching + interactive boot
+// ---------------------------------------------------------------------------
+
+enum class BotStatus { PENDING, BOOTING, RUNNING, FAILED }
+
+data class WatchedBot(
+    val dirName: String,
+    val dir: File,
+    val displayName: String,        // from JSON "name" field, or dirName
+    var lastMtime: Long = 0L,
+    var lastChanged: Long = 0L,
+    var bootingAt: Long = 0L,
+    var status: BotStatus = BotStatus.PENDING,
+    var error: String? = null,
+)
+
+private const val DEBOUNCE_MS = 2_000L
+private const val BOOT_TIMEOUT_MS = 20_000L
+
+fun runWatchMode(runner: BattleRunner, config: TournamentConfig) {
+    val botsDir = config.botsDir!!
+    botsDir.mkdirs()
+
+    runner.start()
+
+    val watched = LinkedHashMap<String, WatchedBot>()
+    val scores = mutableMapOf<String, BotStats>()
+    val standingsPrinted = AtomicBoolean(false)
+
+    Runtime.getRuntime().addShutdownHook(Thread {
+        if (!standingsPrinted.getAndSet(true) && scores.isNotEmpty()) {
+            println("\n⚡ Tournament stopped early — final standings:")
+            printLeaderboard(scores, final = true)
+            saveResults(scores, config.outFile)
+        }
+    })
+
+    val watchThread = Thread({
+        while (!Thread.interrupted()) {
+            try { Thread.sleep(1000) } catch (_: InterruptedException) { break }
+            val now = System.currentTimeMillis()
+            val dirs = (botsDir.listFiles() ?: emptyArray()).filter { it.isDirectory }
+
+            synchronized(watched) {
+                for (dir in dirs) {
+                    val mtime = dir.walkTopDown().maxOfOrNull { it.lastModified() } ?: dir.lastModified()
+                    val entry = watched.getOrPut(dir.name) {
+                        WatchedBot(
+                            dirName     = dir.name,
+                            dir         = dir,
+                            displayName = readBotDisplayName(dir),
+                            lastMtime   = mtime,
+                            lastChanged = now,
+                        )
+                    }
+
+                    if (mtime != entry.lastMtime) {
+                        entry.lastMtime = mtime
+                        entry.lastChanged = now
+                        if (entry.status == BotStatus.RUNNING || entry.status == BotStatus.FAILED) {
+                            runner.stopBotsByPath(dir.toPath())
+                            entry.status = BotStatus.PENDING
+                            entry.error = null
+                        }
+                    }
+
+                    // Stable long enough → boot
+                    if (entry.status == BotStatus.PENDING && now - entry.lastChanged >= DEBOUNCE_MS) {
+                        try {
+                            runner.bootBot(dir.toPath())
+                            entry.status = BotStatus.BOOTING
+                            entry.bootingAt = now
+                        } catch (e: Exception) {
+                            entry.status = BotStatus.FAILED
+                            entry.error = e.message
+                        }
+                    }
+                }
+
+                // Detect newly connected bots and boot timeouts
+                val connectedNames = runner.connectedBots().map { it.name.lowercase() }.toSet()
+                for (entry in watched.values) {
+                    when (entry.status) {
+                        BotStatus.BOOTING -> when {
+                            entry.displayName.lowercase() in connectedNames ->
+                                entry.status = BotStatus.RUNNING
+                            now - entry.bootingAt > BOOT_TIMEOUT_MS -> {
+                                entry.status = BotStatus.FAILED
+                                entry.error = "Timed out waiting to connect (${BOOT_TIMEOUT_MS / 1000}s)"
+                            }
+                            else -> {}
+                        }
+                        else -> {}
+                    }
+                }
+            }
+
+            printWatchStatus(watched, botsDir, config.serverPort)
+        }
+    }, "watch-thread")
+    watchThread.isDaemon = true
+    watchThread.start()
+
+    readLine()
+    watchThread.interrupt()
+
+    val ready = synchronized(watched) { watched.values.filter { it.status == BotStatus.RUNNING } }
+    if (ready.isEmpty()) {
+        println("No bots ready. Exiting.")
+        return
+    }
+
+    println("\nStarting tournament with ${ready.size} bot(s): ${ready.joinToString(", ") { it.displayName }}\n")
+
+    var battleNum = 1
+    while (config.games <= 0 || battleNum <= config.games) {
+        val setup = if (config.melee) {
+            BattleSetup.melee {
+                minNumberOfParticipants = 2
+                arenaWidth = 800
+                arenaHeight = 600
+                numberOfRounds = config.rounds
+                defaultTurnsPerSecond = config.tps
+                turnTimeoutMicros = config.turnTimeoutMs * 1000
+            }
+        } else {
+            BattleSetup.classic {
+                numberOfRounds = config.rounds
+                defaultTurnsPerSecond = config.tps
+                turnTimeoutMicros = config.turnTimeoutMs * 1000
+            }
+        }
+
+        println("── Game $battleNum ──────────────────────────────────────────────────")
+        try {
+            val results = runner.runBattleWithConnectedBots(setup)
+            results.results.forEach { r ->
+                scores.getOrPut(r.name) { BotStats(r.name) }.apply {
+                    games++
+                    wins += r.firstPlaces
+                    secondPlaces += r.secondPlaces
+                    thirdPlaces += r.thirdPlaces
+                    totalScore += r.totalScore
+                    survival += r.survival
+                    lastSurvivorBonus += r.lastSurvivorBonus
+                    bulletDamage += r.bulletDamage
+                    bulletKillBonus += r.bulletKillBonus
+                    ramDamage += r.ramDamage
+                    ramKillBonus += r.ramKillBonus
+                }
+            }
+            printGameResult(results.results)
+            printLeaderboard(scores)
+        } catch (e: Exception) {
+            println("  ✗ FAILED: ${e.message}\n")
+        }
+        battleNum++
+    }
+
+    if (scores.isNotEmpty() && !standingsPrinted.getAndSet(true)) {
+        printLeaderboard(scores, final = true)
+        saveResults(scores, config.outFile)
+    }
+
+    println("\nTournament complete. Press [Enter] to shut down the server...")
+    System.out.flush()
+    readLine()
+}
+
+fun readBotDisplayName(dir: File): String {
+    val json = File(dir, "${dir.name}.json")
+    if (!json.exists()) return dir.name
+    return try {
+        val match = Regex(""""name"\s*:\s*"([^"]+)"""").find(json.readText())
+        match?.groupValues?.get(1) ?: dir.name
+    } catch (_: Exception) {
+        dir.name
+    }
+}
+
+fun printWatchStatus(watched: Map<String, WatchedBot>, botsDir: File, serverPort: Int) {
+    print("\u001B[2J\u001B[H") // clear screen
+    println("=== Watching for bots ===")
+    println("Upload server: see bot-upload-server.py  |  ws://localhost:$serverPort (GUI can connect)")
+    println("Bot folder   : ${botsDir.absolutePath}\n")
+
+    if (watched.isEmpty()) {
+        println("  (no bots uploaded yet)")
+    } else {
+        synchronized(watched) {
+            for (entry in watched.values) {
+                val icon = when (entry.status) {
+                    BotStatus.RUNNING  -> "✓"
+                    BotStatus.FAILED   -> "✗"
+                    BotStatus.BOOTING  -> "⟳"
+                    BotStatus.PENDING  -> "·"
+                }
+                val statusText = when (entry.status) {
+                    BotStatus.RUNNING  -> "ready"
+                    BotStatus.BOOTING  -> "booting..."
+                    BotStatus.PENDING  -> "waiting for files to settle..."
+                    BotStatus.FAILED   -> "FAILED: ${entry.error}"
+                }
+                println("  $icon  ${entry.displayName.padEnd(24)} [$statusText]")
+            }
+        }
+    }
+
+    val ready = watched.values.count { it.status == BotStatus.RUNNING }
+    val failed = watched.values.count { it.status == BotStatus.FAILED }
+    println()
+    print("  $ready bot(s) ready")
+    if (failed > 0) print(", $failed FAILED")
+    println(" — press [Enter] to start the tournament, Ctrl+C to quit")
+}
+
 
 fun discoverBots(botsDir: File): List<File> =
     (botsDir.listFiles() ?: emptyArray())

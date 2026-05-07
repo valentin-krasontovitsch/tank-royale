@@ -45,9 +45,8 @@ internal class BooterManager(
     val isRunning: Boolean
         get() = processRef.get()?.isAlive == true
 
-    /** Returns a snapshot of currently booted bot PIDs. */
-    val botPids: Set<Long>
-        get() = bootedBots.keys.toSet()
+    /** Returns a snapshot of the booted bot map (pid → absolute directory path). */
+    fun bootedBotMap(): Map<Long, String> = bootedBots.toMap()
 
     // -------------------------------------------------------------------------------------
     // 5.1 — Booter process startup

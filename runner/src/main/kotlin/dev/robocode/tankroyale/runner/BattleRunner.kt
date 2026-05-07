@@ -214,9 +214,41 @@ class BattleRunner private constructor(val config: Config) : AutoCloseable {
     }
 
     /**
-     * Returns a snapshot of the bots currently connected to the server.
-     * Returns an empty list if [start] has not yet been called.
+     * Boots a single bot from [botDir] without starting a battle. The server must be started
+     * first via [start]. The Booter process is launched lazily on the first call.
+     *
+     * Returns immediately — bot connection is asynchronous. Poll [connectedBots] to detect
+     * when the bot has connected.
      */
+    fun bootBot(botDir: Path) {
+        ensureConnected()
+        if (booterManager == null) {
+            booterManager = BooterManager(serverManager.serverUrl, serverManager.botSecret, config.captureServerOutput)
+        }
+        val bm = booterManager!!
+        if (bm.isRunning) {
+            bm.bootBot(botDir)
+        } else {
+            Thread {
+                bm.boot(listOf(botDir), expectedBotCount = 1)
+            }.also { it.isDaemon = true }.start()
+        }
+    }
+
+    /**
+     * Stops all bot processes whose working directory matches [botDir].
+     * No-op if the bot is not currently booted.
+     */
+    fun stopBotsByPath(botDir: Path) {
+        val absPath = botDir.toAbsolutePath().toString()
+        val bm = booterManager ?: return
+        bm.bootedBotMap()
+            .filter { (_, dir) -> dir == absPath }
+            .keys
+            .forEach { pid -> bm.stopBot(pid) }
+    }
+
+
     fun connectedBots(): List<ConnectedBot> =
         connection?.latestBotList?.get()?.map { info ->
             ConnectedBot(info.name, info.version, info.host, info.port)
