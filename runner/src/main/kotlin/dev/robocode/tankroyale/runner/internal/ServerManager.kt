@@ -265,16 +265,13 @@ internal class ServerManager(
             logger.log(Level.FINE, "Failed to send quit command to server", e)
         }
 
-        // Wait up to 2s for graceful exit
-        try {
-            if (!process.waitFor(GRACEFUL_EXIT_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
-                process.destroyForcibly()
-                process.waitFor(FORCE_TERMINATE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-            }
-        } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
-            process.destroyForcibly()
-        }
+        terminateProcess(
+            process = process,
+            logger = logger,
+            processName = "Embedded server process",
+            gracefulTimeoutMs = GRACEFUL_EXIT_TIMEOUT_MS,
+            forceTimeoutMs = FORCE_TERMINATE_TIMEOUT_MS,
+        )
 
         // Wait for stdout thread to finish
         try {
@@ -327,7 +324,7 @@ internal class ServerManager(
         private const val SERVER_JAR_RESOURCE = "robocode-tankroyale-server.jar"
         private const val HANDSHAKE_TIMEOUT_MS = 5000L
         private const val GRACEFUL_EXIT_TIMEOUT_MS = 2000L
-        private const val FORCE_TERMINATE_TIMEOUT_MS = 3000L
+        private const val FORCE_TERMINATE_TIMEOUT_MS = 10_000L
 
         /** Generates a random Base64-encoded AES secret (same approach as GUI). */
         private fun generateSecret(): String {

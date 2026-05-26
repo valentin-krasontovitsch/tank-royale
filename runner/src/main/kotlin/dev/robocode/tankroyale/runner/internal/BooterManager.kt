@@ -48,6 +48,10 @@ internal class BooterManager(
     /** Returns a snapshot of the booted bot map (pid → absolute directory path). */
     fun bootedBotMap(): Map<Long, String> = bootedBots.toMap()
 
+    /** Returns the PIDs of bots currently tracked as booted. */
+    val botPids: Set<Long>
+        get() = bootedBots.keys
+
     // -------------------------------------------------------------------------------------
     // 5.1 — Booter process startup
     // -------------------------------------------------------------------------------------
@@ -184,7 +188,7 @@ internal class BooterManager(
     companion object {
         private const val BOOTER_JAR_RESOURCE = "robocode-tankroyale-booter.jar"
         private const val GRACEFUL_EXIT_TIMEOUT_MS = 2000L
-        private const val FORCE_TERMINATE_TIMEOUT_MS = 3000L
+        private const val FORCE_TERMINATE_TIMEOUT_MS = 10_000L
         private const val BOT_BOOT_TIMEOUT_MS = 30_000L
 
         /**
@@ -319,16 +323,13 @@ internal class BooterManager(
             logger.log(Level.FINE, "Failed to send quit command to Booter", e)
         }
 
-        // Wait for graceful exit
-        try {
-            if (!process.waitFor(GRACEFUL_EXIT_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
-                process.destroyForcibly()
-                process.waitFor(FORCE_TERMINATE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-            }
-        } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
-            process.destroyForcibly()
-        }
+        terminateProcess(
+            process = process,
+            logger = logger,
+            processName = "Booter process",
+            gracefulTimeoutMs = GRACEFUL_EXIT_TIMEOUT_MS,
+            forceTimeoutMs = FORCE_TERMINATE_TIMEOUT_MS,
+        )
 
         // Wait for stdout thread to finish
         try {

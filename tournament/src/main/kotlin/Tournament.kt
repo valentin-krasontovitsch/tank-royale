@@ -257,6 +257,7 @@ data class WatchedBot(
 
 private const val DEBOUNCE_MS = 2_000L
 private const val BOOT_TIMEOUT_MS = 20_000L
+private const val WATCH_THREAD_JOIN_TIMEOUT_MS = 2_000L
 
 fun runWatchMode(runner: BattleRunner, config: TournamentConfig) {
     val botsDir = config.botsDir!!
@@ -344,6 +345,11 @@ fun runWatchMode(runner: BattleRunner, config: TournamentConfig) {
 
     readLine()
     watchThread.interrupt()
+    try {
+        watchThread.join(WATCH_THREAD_JOIN_TIMEOUT_MS)
+    } catch (_: InterruptedException) {
+        Thread.currentThread().interrupt()
+    }
 
     val ready = synchronized(watched) { watched.values.filter { it.status == BotStatus.RUNNING } }
     if (ready.isEmpty()) {
